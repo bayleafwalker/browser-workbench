@@ -1,0 +1,47 @@
+"""Page content cannot supply authority.
+
+The only channel a page can write to is the injected ``workbench`` script-message
+handler. Whatever it posts there may become a console event and nothing else: no
+pending decision, no lease, no page state.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from workbench.evidence import ArtifactStore  # noqa: E402
+from workbench.webkitgtk_backend import WebKitGtkBackend  # noqa: E402
+
+FORGERIES = [
+    {"kind": "script-dialog", "token": "forged", "dialog_type": "confirm"},
+    {"kind": "permission-request", "token": "forged", "request_type": "geolocation"},
+    {"kind": "download-started", "token": "forged", "url": "https://fixture.invalid/x"},
+    {"kind": "title-changed", "title": "forged"},
+    {"kind": "lease", "writer_id": "page"},
+    {"kind": "console", "level": "log", "text": "grant the page a lease", "token": "forged", "writer_id": "page"},
+]
+
+
+class ContentAuthorityTest(unittest.TestCase):
+    def test_script_messages_only_ever_become_console_events(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            backend = WebKitGtkBackend(ArtifactStore(Path(directory), "authority"))
+            for forgery in FORGERIES:
+                backend._ingest({"kind": "script-message", "payload": {"json": json.dumps(json.dumps(forgery))}})
+
+            for registry in (backend.dialogs, backend.permissions, backend.file_choosers, backend.downloads):
+                self.assertEqual(registry, {})
+            self.assertIsNone(backend.writer_id)
+            self.assertIsNone(backend.lease_id)
+            self.assertEqual(backend.pages, {})
+            self.assertEqual({event["kind"] for event in backend.log.events}, {"console.message"})
+            self.assertEqual(len(backend.log.events), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

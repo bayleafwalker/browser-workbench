@@ -66,3 +66,8 @@
 - the oracle container now also mounts the repository at its own path; an in-repo evidence root previously left the oracle unable to read its spec, and the slice 5 differential had in fact been blocked (ADR-S6-03);
 - the release gate runs both new differentials and reports `oracle_corpus_differential` and `corpus_differential`;
 - corrected HANDOFF's "what is still not true" list, which still claimed persistent profiles were unimplemented and the oracle unexecuted after slices 4 and 5 had done both.
+
+## Unreleased — first named consumer (BW-K01)
+
+- added the CV Studio editor debugging consumer: run spec, driver and notes in `docs/CONSUMER_CV_STUDIO.md`;
+- added a test that page-posted script messages can only become console events.
