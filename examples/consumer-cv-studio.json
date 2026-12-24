@@ -1,0 +1,225 @@
+{
+  "schema_version": "browser-workbench.run/v1",
+  "run_id": "consumer-cv-studio",
+  "backend": {
+    "kind": "webkitgtk",
+    "variant": "stable-ephemeral"
+  },
+  "required_capabilities": [
+    "session.create",
+    "page.navigate",
+    "page.await",
+    "page.observe.state",
+    "page.observe.dom",
+    "page.observe.console",
+    "page.observe.screenshot",
+    "page.act.javascript",
+    "session.export"
+  ],
+  "allowed_providers": [
+    "engine",
+    "host",
+    "injected"
+  ],
+  "workflow": [
+    {
+      "step_id": "create",
+      "method": "session.create",
+      "deadline_ms": 60000,
+      "params": {
+        "client": {
+          "id": "cv-studio-debug",
+          "kind": "agent"
+        },
+        "profile": {
+          "mode": "ephemeral",
+          "name": "cv-studio"
+        },
+        "viewport": {
+          "width": 1400,
+          "height": 900
+        }
+      }
+    },
+    {
+      "step_id": "navigate",
+      "method": "page.navigate",
+      "deadline_ms": 60000,
+      "params": {
+        "page_id": {
+          "$step": "create",
+          "path": "page_id"
+        },
+        "client_id": "cv-studio-debug",
+        "url": "${APP_BASE_URL}"
+      },
+      "expect": {
+        "path": "accepted",
+        "equals": true
+      }
+    },
+    {
+      "step_id": "loaded",
+      "method": "page.await",
+      "deadline_ms": 60000,
+      "params": {
+        "page_id": {
+          "$step": "create",
+          "path": "page_id"
+        },
+        "conditions": [
+          {
+            "kind": "load_state",
+            "equals": "idle"
+          },
+          {
+            "kind": "title",
+            "equals": "CV Studio — a stupidly simple little CV generator"
+          }
+        ],
+        "deadline_ms": 30000
+      },
+      "expect": {
+        "path": "satisfied",
+        "equals": true
+      }
+    },
+    {
+      "step_id": "edit",
+      "method": "page.act",
+      "deadline_ms": 60000,
+      "params": {
+        "page_id": {
+          "$step": "create",
+          "path": "page_id"
+        },
+        "client_id": "cv-studio-debug",
+        "intent": {
+          "kind": "javascript",
+          "value": "(() => { new MutationObserver(() => { if (document.querySelector('#status').textContent.startsWith('Saved')) document.title = 'cv-studio saved'; }).observe(document.querySelector('#status'), {childList: true}); const f = document.querySelector('[data-path=\"person.name\"]'); f.value = 'Invented Person'; f.dispatchEvent(new Event('input', {bubbles: true})); console.log('consumer edited the name'); return f.value; })()"
+        }
+      },
+      "expect": {
+        "path": "effects.0.value",
+        "equals": "Invented Person"
+      }
+    },
+    {
+      "step_id": "saved",
+      "method": "page.await",
+      "deadline_ms": 60000,
+      "params": {
+        "page_id": {
+          "$step": "create",
+          "path": "page_id"
+        },
+        "conditions": [
+          {
+            "kind": "title",
+            "equals": "cv-studio saved"
+          }
+        ],
+        "deadline_ms": 30000
+      },
+      "expect": {
+        "path": "satisfied",
+        "equals": true
+      }
+    },
+    {
+      "step_id": "preview",
+      "method": "page.act",
+      "deadline_ms": 60000,
+      "params": {
+        "page_id": {
+          "$step": "create",
+          "path": "page_id"
+        },
+        "client_id": "cv-studio-debug",
+        "intent": {
+          "kind": "javascript",
+          "value": "document.querySelector('#preview').contentDocument.querySelector('h1').textContent"
+        }
+      },
+      "expect": {
+        "path": "effects.0.value",
+        "equals": "Invented Person"
+      }
+    },
+    {
+      "step_id": "observe",
+      "method": "page.observe",
+      "deadline_ms": 60000,
+      "params": {
+        "page_id": {
+          "$step": "create",
+          "path": "page_id"
+        },
+        "projection": [
+          "state",
+          "dom",
+          "console",
+          "network",
+          "screenshot"
+        ],
+        "since_event": 0,
+        "max_bytes": 524288
+      },
+      "expect": {
+        "path": "lossy",
+        "equals": false
+      }
+    },
+    {
+      "step_id": "export",
+      "method": "session.export",
+      "deadline_ms": 60000,
+      "params": {
+        "include_raw": true,
+        "metadata": {
+          "purpose": "cv-studio editor debugging"
+        },
+        "max_bytes": 1048576
+      }
+    }
+  ],
+  "gates": [
+    {
+      "id": "contract",
+      "kind": "contract",
+      "required": true
+    },
+    {
+      "id": "capabilities",
+      "kind": "capability",
+      "required": true
+    },
+    {
+      "id": "execution",
+      "kind": "execution",
+      "required": true
+    },
+    {
+      "id": "evidence",
+      "kind": "evidence",
+      "required": true
+    },
+    {
+      "id": "native",
+      "kind": "native",
+      "required": true
+    }
+  ],
+  "policy": {
+    "mutation": "allow",
+    "profile": "ephemeral",
+    "redaction_profile": "default",
+    "single_writer": true
+  },
+  "evidence": {
+    "raw": true,
+    "normalized": true,
+    "max_artifact_bytes": 4194304,
+    "redaction_profile": "default"
+  }
+}
