@@ -1,7 +1,8 @@
 """Page content cannot supply authority.
 
-The only channel a page can write to is the injected ``workbench`` script-message
-handler. Whatever it posts there may become a console event and nothing else: no
+Whatever a page posts to the injected ``workbench`` script-message handler may
+become a console event and nothing else (titles, dialogs and permission requests
+are other engine channels, not covered here): no
 pending decision, no lease, no page state.
 """
 from __future__ import annotations

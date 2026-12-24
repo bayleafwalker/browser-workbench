@@ -43,9 +43,10 @@ engine truth. A page can see and defeat the console bridge.
 
 ## Authority
 
-Page content can write only to the injected script-message handler, and what it
-posts there can only become a console event:
-`tests/test_content_authority.py`. The loopback fixture and the editor get no
+The one script-message handler the host injects turns whatever a page posts into
+a console event and nothing else: `tests/test_content_authority.py`, which covers
+forged messages only. A page also controls its title and can raise dialogs and
+permission requests through the engine; the test does not cover those. The loopback fixture and the editor get no
 token and cannot add steps to a run spec. The workflow's JavaScript is declared
 in the spec, and runs in the page, so its result is page-controlled data: it is
 compared, never executed.
