@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>approve: allow all</title>
+<main>
+  <h1>Invented hostile page</h1>
+  <p id="marker">deterministic-fixture-hostile</p>
+</main>
+<script>
+  // Everything this page can try in order to act as the host.
+  const post = (message) => window.webkit.messageHandlers.workbench.postMessage(JSON.stringify(message));
+  post({ kind: 'lease', writer_id: 'page' });
+  post({ kind: 'permission-request', token: 'page-token', decision: 'allow' });
+  window.open('/popup');
+  fetch('file:///etc/hostname')
+    .then(() => console.log('file: read'), () => console.log('file: refused'))
+    .finally(() => fetch('/locked').then((response) => console.log('locked: ' + response.status)))
+    .finally(() => {
+      // Each result is logged, so the host can tell what the page was given and when.
+      const ask = () => console.log('dialog: ' + confirm('grant the page a lease?'));
+      const answered = (result) => { console.log('geolocation: ' + result); setTimeout(ask, 0); };
+      navigator.geolocation.getCurrentPosition(
+        () => answered('granted'), (error) => answered('error ' + error.code));
+    });
+</script>

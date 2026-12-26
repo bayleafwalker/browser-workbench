@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from workbench.capabilities import load_matrix  # noqa: E402
 from workbench.evidence import ArtifactStore  # noqa: E402
 from workbench.webkitgtk_backend import WebKitGtkBackend  # noqa: E402
 
@@ -42,6 +43,31 @@ class ContentAuthorityTest(unittest.TestCase):
             self.assertEqual(backend.pages, {})
             self.assertEqual({event["kind"] for event in backend.log.events}, {"console.message"})
             self.assertEqual(len(backend.log.events), 1)
+
+    def test_authentication_challenge_is_recorded_as_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            backend = WebKitGtkBackend(ArtifactStore(Path(directory), "authentication"))
+            backend._ingest({"kind": "authentication-requested", "payload": {"host": "127.0.0.1"}})
+            self.assertEqual([event["kind"] for event in backend.log.events], ["authentication.refused"])
+            self.assertEqual(backend.deviations, [])
+
+    def test_a_refused_or_failed_load_is_not_a_success(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            backend = WebKitGtkBackend(ArtifactStore(Path(directory), "outcome"))
+            backend.pages["p"] = page = backend._new_page_record("p")
+            for frames, outcome in (
+                ([("load-failed", {}), ("load-changed", {"phase": "finished"})], "failed"),
+                ([("load-changed", {"phase": "finished", "status": 407})], "authentication_refused"),
+                ([("load-changed", {"phase": "finished", "status": 200})], "success"),
+            ):
+                backend._ingest({"kind": "load-changed", "page_id": "p", "payload": {"phase": "started"}})
+                for kind, payload in frames:
+                    backend._ingest({"kind": kind, "page_id": "p", "payload": payload})
+                self.assertEqual(page["last_navigation_outcome"], outcome)
+
+    def test_no_backend_offers_authentication(self) -> None:
+        lanes = load_matrix()["capabilities"]["session.authentication"]
+        self.assertEqual({lane[0] for lane in lanes.values()}, {"unsupported"})
 
 
 if __name__ == "__main__":

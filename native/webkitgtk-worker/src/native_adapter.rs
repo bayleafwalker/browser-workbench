@@ -952,6 +952,12 @@ fn install_engine_hooks(view: &WebView, page_id: &str) {
                 "url": view.uri().map(|value| value.to_string()),
                 "title": view.title().map(|value| value.to_string()),
                 "is_loading": view.is_loading(),
+                // Of the main resource, so the host can tell a refused sign-in
+                // from a page that loaded.
+                "status": view
+                    .main_resource()
+                    .and_then(|resource| resource.response())
+                    .map(|response| response.status_code()),
             }),
         );
     });
@@ -966,7 +972,9 @@ fn install_engine_hooks(view: &WebView, page_id: &str) {
                 "current_url": view.uri().map(|value| value.to_string()),
             }),
         );
-        false
+        // Handled: the engine would otherwise load its own error page at this
+        // URL, which starts and finishes like a page that arrived.
+        true
     });
     let page = page_id.to_string();
     view.connect_resource_load_started(move |_view, resource, request| {
@@ -1005,6 +1013,25 @@ fn install_engine_hooks(view: &WebView, page_id: &str) {
                 }),
             );
         });
+    });
+
+    // No credential path exists in this adapter. An authentication challenge is
+    // cancelled and reported, so it cannot stall the load or raise the engine's
+    // own sign-in dialog.
+    let page = page_id.to_string();
+    view.connect_authenticate(move |_view, request| {
+        emit(
+            Some(&page),
+            "authentication-requested",
+            json!({
+                "host": request.host().map(|value| value.to_string()),
+                "port": request.port(),
+                "scheme": format!("{:?}", request.scheme()),
+                "proxy": request.is_for_proxy(),
+            }),
+        );
+        request.cancel();
+        true
     });
 
     // Browser-owned decisions are held open, never answered by the adapter.

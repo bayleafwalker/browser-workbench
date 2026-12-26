@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from workbench.runner import Runner  # noqa: E402
-from workbench.util import pretty_json  # noqa: E402
+from workbench.util import pretty_json, sha256_file  # noqa: E402
+from workbench.webkitgtk_backend import worker_binary  # noqa: E402
 
 SPEC = ROOT / "examples" / "consumer-cv-studio.json"
 UNSUPPORTED = "page.observe.accessibility"
@@ -47,6 +48,50 @@ def wait_for(url: str) -> None:
             time.sleep(0.2)
 
 
+def conformance_reference(run_root: Path, result: dict, consumer_revision: str | None) -> dict:
+    """What a supplier swap record would cite for this run: digests and declared limits."""
+    declared = result["capabilities"].get("capabilities", {})
+    events = run_root / "traces" / "normalized.ndjson"
+    engine = next(
+        (event["payload"]["engine"] for event in map(json.loads, events.read_text(encoding="utf-8").splitlines())
+         if event["kind"] == "session.created"), None,
+    ) if events.is_file() else None
+    return {
+        "adapter": result["backend"],
+        "engine": engine,
+        "workbench_revision": git_revision(ROOT),
+        "consumer_revision": consumer_revision,
+        "sha256": {
+            name: sha256_file(path) if path.is_file() else None
+            for name, path in (("spec", SPEC), ("result", run_root / "result.json"),
+                               ("manifest", run_root / "manifest.json"))
+        },
+        "limited_capabilities": {
+            name: entry["availability"]
+            for name, entry in sorted(declared.items()) if entry["availability"] != "supported"
+        },
+    }
+
+
+def build_worker() -> str:
+    """Build the adapter from this checkout, so the revision names what ran."""
+    subprocess.run(["cargo", "build", "-p", "browser-workbench-webkitgtk-worker", "--no-default-features",
+                    "--features", "native", "--target-dir", str(ROOT / "target")], cwd=ROOT, check=True)
+    return sha256_file(worker_binary(ROOT))
+
+
+def git_revision(checkout: Path) -> str | None:
+    """HEAD of a checkout, marked when the files differ from it."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(checkout), *args], capture_output=True, text=True,
+                              check=False).stdout.strip()
+
+    head = git("rev-parse", "HEAD")
+    if not head:
+        return None
+    return f"{head}-dirty" if git("status", "--porcelain", "--untracked-files=no") else head
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cv-studio", type=Path, required=True, help="a CV Studio checkout")
@@ -55,9 +100,9 @@ def main() -> int:
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     spec = json.loads(SPEC.read_text(encoding="utf-8"))
-    revision = subprocess.run(
-        ["git", "-C", str(args.cv_studio), "rev-parse", "HEAD"], capture_output=True, text=True, check=False
-    ).stdout.strip() or None
+    revision = git_revision(args.cv_studio)
+    built_from = git_revision(ROOT)
+    worker_sha256 = build_worker()
 
     port = free_port()
     with tempfile.TemporaryDirectory(prefix="bw-cv-studio-") as content:
@@ -82,7 +127,12 @@ def main() -> int:
             server.terminate()
             server.wait(timeout=10)
 
-    passed = result["status"] == "passed" and saved_name == "Invented Person" and refusal["status"] == "unsupported" \
+    reference = conformance_reference(output / resolved["run_id"], result, revision)
+    reference["sha256"]["worker"] = worker_sha256
+    # The checkout or the binary moving under the run would break that link.
+    unchanged = git_revision(ROOT) == built_from and sha256_file(worker_binary(ROOT)) == worker_sha256
+
+    passed = unchanged and result["status"] == "passed" and saved_name == "Invented Person" and refusal["status"] == "unsupported" \
         and refusal["terminal_reason"]["data"]["capability"] == UNSUPPORTED
     report = {
         "schema_version": "browser-workbench.consumer/v1",
@@ -94,6 +144,7 @@ def main() -> int:
         "saved_outside_the_browser": saved_name,
         "unsupported_capability": {"required": UNSUPPORTED, "status": refusal["status"],
                                    "terminal_reason": refusal["terminal_reason"]},
+        "conformance_reference": reference,
     }
     (output / "consumer-report.json").write_text(pretty_json(report), encoding="utf-8")
     print(pretty_json(report), end="")

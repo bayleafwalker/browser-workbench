@@ -4,7 +4,7 @@ The current package is source/mock verified. Run the following only on a disposa
 
 ## WebKitGTK primary lane
 
-Prerequisites are Rust 1.85+, GTK4 development headers, WebKitGTK 6.0 development headers, `pkg-config`, and a Wayland/X11 display (or Xvfb for headless gates). Verify the probe before compilation:
+Prerequisites are Rust 1.92+, GTK4 development headers, WebKitGTK 6.0 development headers, `pkg-config`, and a Wayland/X11 display (or Xvfb for headless gates). Verify the probe before compilation:
 
 ```sh
 python scripts/native_gate.py webkitgtk
