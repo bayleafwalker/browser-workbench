@@ -254,12 +254,18 @@ class WebKitGtkBackend:
             return
         if lookup == "load-changed:started":
             page["load_state"] = "loading"
+            page["last_navigation_outcome"] = None
         elif lookup == "load-changed:committed":
             page["generation"] += 1
             page["url"] = payload.get("url") or page["url"]
         elif lookup == "load-changed:finished":
             page["load_state"] = "idle"
-            page["last_navigation_outcome"] = "success"
+            # The engine also finishes a load that failed, a cancelled challenge
+            # included, and can show a 401/407 body without asking again.
+            if payload.get("status") in (401, 407):
+                page["last_navigation_outcome"] = "authentication_refused"
+            elif page["last_navigation_outcome"] != "failed":
+                page["last_navigation_outcome"] = "success"
             page["url"] = payload.get("url") or page["url"]
             if payload.get("title"):
                 page["title"] = payload["title"]

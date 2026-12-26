@@ -104,7 +104,8 @@ before it.
 ### Browser-owned requests
 
 Script dialogs, permission requests, file choosers, and downloads are raised by
-the engine and held open by the adapter until the host decides. The adapter
+the engine. Except for downloads, the adapter holds them open until the host
+decides. The adapter
 emits an event carrying an opaque token and the default decision, and answers
 nothing on its own.
 
@@ -112,7 +113,8 @@ nothing on its own.
 token is `precondition_failed`, because a decision that could be replayed is
 not a decision. Every default is the refusing one: deny, or cancel.
 
-Downloads are additionally constrained to a host-declared quarantine
+Downloads are the exception to holding: the engine starts them without a host
+decision, and the host can only cancel one. They are constrained to a host-declared quarantine
 directory supplied at `session.open`. Without it the engine picks its own
 destination and the file escapes the evidence boundary before the host ever
 sees it.

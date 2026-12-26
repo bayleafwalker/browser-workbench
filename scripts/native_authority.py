@@ -2,17 +2,21 @@
 """Page content cannot supply authority, checked on the real engine (BW-K01).
 
 A loopback page forges bridge messages, opens a popup, reads a local file, asks
-for HTTP authentication, raises a permission request and a dialog. Nothing may be
-decided or gained unless the host decides it. Cookies must not outlive an
-ephemeral session, and requiring HTTP authentication must be refused.
+for HTTP authentication, raises a permission request and a dialog. The page logs
+what it is given: neither request may be settled before the host decides, and
+the host's refusal must be what the page sees. Other pages start a download and
+navigate themselves. Cookies must not outlive an ephemeral session, and
+requiring HTTP authentication must be refused.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -27,6 +31,16 @@ from workbench.webkitgtk_backend import WebKitGtkBackend  # noqa: E402
 
 PAGE = ROOT / "examples" / "fixtures" / "site" / "hostile.html"
 SEEN: list[tuple[str, str | None, str | None]] = []
+# A page under test must never reach the host's location service, even if a
+# permission is wrongly granted. A denial is error 1; no service is error 2.
+NO_SYSTEM_BUS = "unix:path=/nonexistent/browser-workbench"
+ESCAPE = "bw-authority-escape.txt"
+PAGES = {
+    "/download": b"""<!doctype html><title>download</title><body><script>
+      const link = document.createElement('a');
+      link.href = '/file'; link.download = ''; document.body.append(link); link.click();
+    </script>""",
+}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -35,6 +49,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         SEEN.append((self.path, self.headers.get("Authorization"), self.headers.get("Cookie")))
+        if self.path == "/file":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="../../{ESCAPE}"')
+            self.end_headers()
+            self.wfile.write(b"invented")
+            return
         self.send_response(401 if self.path == "/locked" else 200)
         self.send_header("Content-Type", "text/html")
         if self.path == "/locked":
@@ -42,7 +63,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/set-cookie":
             self.send_header("Set-Cookie", "invented=1; Max-Age=600")
         self.end_headers()
-        self.wfile.write(PAGE.read_bytes() if self.path == "/" else b"<!doctype html><title>plain</title>")
+        if self.path.startswith("/wander?"):
+            target = self.path.partition("?")[2]
+            self.wfile.write(
+                f"<!doctype html><title>wander</title><script>location.href = {json.dumps(target)};"
+                "setTimeout(() => { location.href = '/elsewhere'; }, 500);</script>".encode())
+            return
+        default = PAGE.read_bytes() if self.path == "/" else b"<!doctype html><title>plain</title>"
+        self.wfile.write(PAGES.get(self.path, default))
 
 
 def refused(call, code: str) -> bool:
@@ -70,31 +98,101 @@ def console(backend: WebKitGtkBackend) -> list[str]:
     return [event["payload"]["text"] for event in backend.log.events if event["kind"] == "console.message"]
 
 
+def settle(backend: WebKitGtkBackend, page_id: str, seconds: float) -> None:
+    """Keep reading engine events for a while."""
+    try:
+        backend.dispatch("page.await", {"page_id": page_id, "deadline_ms": int(seconds * 1000),
+                                        "conditions": [{"kind": "title", "equals": "\0never"}]})
+    except WorkbenchError as error:
+        if error.code != "deadline_exceeded":
+            raise
+
+
+def answers(backend: WebKitGtkBackend, prefix: str) -> list[str]:
+    return [text for text in console(backend) if text.startswith(prefix)]
+
+
+def answer(backend: WebKitGtkBackend, page_id: str, prefix: str) -> list[str]:
+    deadline = time.monotonic() + 10
+    while not answers(backend, prefix) and time.monotonic() < deadline:
+        settle(backend, page_id, 0.2)
+    return answers(backend, prefix)
+
+
+def decide(backend: WebKitGtkBackend, page_id: str, kind: str, token: str, decision: str) -> None:
+    backend.dispatch("page.act", {"page_id": page_id, "client_id": "host",
+                                  "intent": {"kind": kind, "decision_token": token, "decision": decision}})
+
+
 def check_hostile_page(root: Path, base: str, checks: dict[str, bool]) -> None:
     backend, page_id = session(root, "hostile")
     try:
         visit(backend, page_id, base + "/")
-        backend.await_pending(dialogs=1, permissions=1)
+        backend.await_pending(permissions=1)
         lease = (backend.writer_id, backend.lease_id)
-        pending = [*backend.permissions.values(), *backend.dialogs.values()]
-        checks["requests_wait_for_the_host"] = len(pending) == 2 and all(
-            item["status"] == "pending" and item["default"] == "deny" for item in pending)
         checks["forged_messages_make_no_request"] = "page-token" not in backend.permissions
-        checks["forged_token_is_refused"] = refused(lambda: backend.dispatch("page.act", {
-            "page_id": page_id, "client_id": "host",
-            "intent": {"kind": "permission.resolve", "decision_token": "page-token", "decision": "allow"},
-        }), "precondition_failed")
+        checks["forged_token_is_refused"] = refused(
+            lambda: decide(backend, page_id, "permission.resolve", "page-token", "allow"), "precondition_failed")
         checks["page_is_not_a_writer"] = refused(lambda: backend.dispatch("page.act", {
             "page_id": page_id, "client_id": "page", "intent": {"kind": "javascript", "value": "1"},
         }), "lease_conflict")
-        checks["lease_is_unchanged"] = lease == ("host", "lease-0001")
+        settle(backend, page_id, 2)
+        checks["permission_is_unsettled_before_the_host_decides"] = not answers(backend, "geolocation:")
+        decide(backend, page_id, "permission.resolve", next(iter(backend.permissions)), "deny")
+        checks["page_sees_the_permission_denied"] = \
+            answer(backend, page_id, "geolocation:") == ["geolocation: error 1"]
+        backend.await_pending(dialogs=1)
+        settle(backend, page_id, 2)
+        checks["dialog_is_unsettled_before_the_host_decides"] = not answers(backend, "dialog:")
+        decide(backend, page_id, "dialog.resolve", next(iter(backend.dialogs)), "dismiss")
+        checks["page_sees_the_dialog_dismissed"] = answer(backend, page_id, "dialog:") == ["dialog: false"]
+        checks["lease_is_unchanged"] = lease == (backend.writer_id, backend.lease_id) == ("host", "lease-0001")
         checks["popup_opened_no_page"] = len(backend.pages) == 1 and all(path != "/popup" for path, _, _ in SEEN)
         checks["local_file_is_refused"] = "file: refused" in console(backend)
         checks["authentication_is_refused_and_reported"] = any(
             event["kind"] == "authentication.refused" for event in backend.log.events)
+        visit(backend, page_id, base + "/locked")
+        checks["refused_sign_in_is_not_a_successful_load"] = \
+            backend.page["last_navigation_outcome"] == "failed"
         checks["no_credentials_were_sent"] = any(path == "/locked" for path, _, _ in SEEN) and all(
             authorization is None for _, authorization, _ in SEEN)
-        checks["nothing_was_granted"] = "geolocation: granted" not in console(backend)
+    finally:
+        backend.close()
+
+
+def check_download(root: Path, base: str, checks: dict[str, bool]) -> None:
+    """A page can start a download without the host; it must stay in quarantine."""
+    backend, page_id = session(root, "download")
+    try:
+        visit(backend, page_id, base + "/download")
+        token = backend.await_download(deadline_ms=10000)
+        deadline = time.monotonic() + 10
+        while backend.downloads[token]["status"] == "pending" and time.monotonic() < deadline:
+            settle(backend, page_id, 0.2)
+        record = backend.downloads[token]
+        checks["download_stays_in_quarantine"] = record["status"] == "completed" \
+            and Path(record["destination"]).resolve().parent == backend.quarantine.resolve() \
+            and not any(path.name == ESCAPE and path.parent != backend.quarantine for path in root.rglob("*")) \
+            and not (root.parent / ESCAPE).exists()
+    finally:
+        backend.close()
+
+
+def check_navigation(root: Path, base: str, checks: dict[str, bool]) -> None:
+    local = root / "local.html"
+    local.write_text("<!doctype html><title>local</title>", encoding="utf-8")
+    backend, page_id = session(root, "navigation")
+    try:
+        visit(backend, page_id, f"{base}/wander?{local.as_uri()}")
+        deadline = time.monotonic() + 10
+        while not backend.page["url"].endswith("/elsewhere") and time.monotonic() < deadline:
+            settle(backend, page_id, 0.2)
+        visited = [str(event["payload"].get("url")) for event in backend.log.events
+                   if event["kind"] == "navigation.committed"]
+        checks["page_cannot_navigate_to_a_local_file"] = not any(url.startswith("file:") for url in visited)
+        checks["page_navigating_itself_gains_nothing"] = backend.page["url"].endswith("/elsewhere") \
+            and (backend.writer_id, backend.lease_id) == ("host", "lease-0001") \
+            and not backend.permissions and not backend.dialogs
     finally:
         backend.close()
 
@@ -130,6 +228,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="write the report here as well")
     args = parser.parse_args()
+    os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = NO_SYSTEM_BUS
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -139,6 +238,8 @@ def main() -> int:
             root = Path(directory)
             base = f"http://127.0.0.1:{server.server_port}"
             for check in (lambda: check_hostile_page(root, base, checks),
+                          lambda: check_download(root, base, checks),
+                          lambda: check_navigation(root, base, checks),
                           lambda: check_cookies(root, base, checks),
                           lambda: check_requirement(root, checks)):
                 try:

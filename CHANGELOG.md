@@ -77,5 +77,6 @@
 - the WebKitGTK adapter cancels authentication challenges and records `authentication.refused`; before, the load stalled until the run's deadline with no reason given;
 - declared `session.authentication` unsupported on every backend;
 - added `scripts/native_authority.py`, a hostile-page check on the real engine;
+- a load that failed, a cancelled challenge included, no longer ends as `success`; a 401 or 407 page reports `authentication_refused`;
 - the CV Studio consumer report carries a `conformance_reference` for a supplier swap record to cite.
 

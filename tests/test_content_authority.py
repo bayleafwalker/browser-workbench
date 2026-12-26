@@ -51,6 +51,20 @@ class ContentAuthorityTest(unittest.TestCase):
             self.assertEqual([event["kind"] for event in backend.log.events], ["authentication.refused"])
             self.assertEqual(backend.deviations, [])
 
+    def test_a_refused_or_failed_load_is_not_a_success(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            backend = WebKitGtkBackend(ArtifactStore(Path(directory), "outcome"))
+            backend.pages["p"] = page = backend._new_page_record("p")
+            for frames, outcome in (
+                ([("load-failed", {}), ("load-changed", {"phase": "finished"})], "failed"),
+                ([("load-changed", {"phase": "finished", "status": 407})], "authentication_refused"),
+                ([("load-changed", {"phase": "finished", "status": 200})], "success"),
+            ):
+                backend._ingest({"kind": "load-changed", "page_id": "p", "payload": {"phase": "started"}})
+                for kind, payload in frames:
+                    backend._ingest({"kind": kind, "page_id": "p", "payload": payload})
+                self.assertEqual(page["last_navigation_outcome"], outcome)
+
     def test_no_backend_offers_authentication(self) -> None:
         lanes = load_matrix()["capabilities"]["session.authentication"]
         self.assertEqual({lane[0] for lane in lanes.values()}, {"unsupported"})

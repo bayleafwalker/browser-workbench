@@ -19,6 +19,9 @@ that requiring `page.observe.accessibility` is refused.
 On a Wayland desktop GTK ignores the display `xvfb-run` sets up, so unset
 `WAYLAND_DISPLAY` to keep the window off the desktop.
 
+The script builds the worker from this checkout before it runs, so the recorded
+revision is the one that ran (`-dirty` when the files differ from it).
+
 ```sh
 cargo build -p browser-workbench-webkitgtk-worker --no-default-features --features native
 env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a python3 scripts/native_authority.py
@@ -53,13 +56,23 @@ a console event and nothing else (`tests/test_content_authority.py`, forged
 messages). `scripts/native_authority.py` checks a hostile loopback page on the
 real engine:
 
-- its permission request and dialog wait for the host, with deny as the default,
-  and a decision token the page made up is refused;
+- neither its permission request nor its dialog is settled before the host
+  decides, the page sees the host's refusal, and a decision token the page made
+  up is refused;
 - it does not become a writer and the lease does not move;
-- its popup opens no page and it cannot read a local file;
+- its popup opens no page, and it cannot read or navigate to a local file;
+- a download it starts stays in the quarantine directory, whatever name the
+  server suggests;
 - an HTTP authentication challenge is cancelled and recorded, no credential is
   sent, and a run that requires `session.authentication` is refused;
 - a cookie set in one ephemeral session is not sent by the next.
+
+Limits: a page needs no host decision to start a download (the file is written to
+quarantine at once) or to navigate itself to another http(s) address. The engine
+raises a proxy challenge once per session, so a later 407 shows only as a
+`network.response` status and a load outcome of `authentication_refused` (a cancelled challenge on the
+page itself reads `failed`). Of the
+permission kinds, only geolocation is exercised.
 
 A page still controls its title, DOM and script results, so a title or a script
 value is a claim by the page. This consumer checks the saved file outside the
@@ -82,8 +95,8 @@ this consumer; it is a native-host check.
 ## Evidence and records
 
 `consumer-report.json` carries a `conformance_reference`: adapter and engine
-versions, both revisions, digests of the spec, result and manifest, and every
-capability the adapter does not fully support. A supplier swap record (VU-K10)
+versions, both revisions, digests of the worker binary, spec, result and
+manifest, and every capability the adapter does not fully support. A supplier swap record (VU-K10)
 can cite it. No swap record does yet: the
 [rehearsal of 2026-12-23](https://github.com/bayleafwalker/vuoro/blob/main/docs/verification/supplier-swap-rehearsal.md)
 has no browser adapter row and replaced no supplier.

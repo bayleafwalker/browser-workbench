@@ -952,6 +952,12 @@ fn install_engine_hooks(view: &WebView, page_id: &str) {
                 "url": view.uri().map(|value| value.to_string()),
                 "title": view.title().map(|value| value.to_string()),
                 "is_loading": view.is_loading(),
+                // Of the main resource, so the host can tell a refused sign-in
+                // from a page that loaded.
+                "status": view
+                    .main_resource()
+                    .and_then(|resource| resource.response())
+                    .map(|response| response.status_code()),
             }),
         );
     });
