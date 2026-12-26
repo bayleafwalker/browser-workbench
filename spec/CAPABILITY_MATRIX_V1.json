@@ -99,6 +99,12 @@
       "playwright": ["supported", "oracle", "exact"],
       "servo-gtk": ["unsupported", "engine", "none"]
     },
+    "session.authentication": {
+      "mock": ["unsupported", "mock", "none"],
+      "webkitgtk": ["unsupported", "host", "none"],
+      "playwright": ["unsupported", "oracle", "none"],
+      "servo-gtk": ["unsupported", "host", "none"]
+    },
     "page.dialog": {
       "mock": ["supported", "mock", "exact"],
       "webkitgtk": ["supported", "engine", "exact"],

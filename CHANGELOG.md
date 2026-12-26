@@ -71,3 +71,11 @@
 
 - added the CV Studio editor debugging consumer: run spec, driver and notes in `docs/CONSUMER_CV_STUDIO.md`;
 - added a test that page-posted script messages can only become console events.
+
+## Unreleased: authentication boundary and authority checks (BW-K01)
+
+- the WebKitGTK adapter cancels authentication challenges and records `authentication.refused`; before, the load stalled until the run's deadline with no reason given;
+- declared `session.authentication` unsupported on every backend;
+- added `scripts/native_authority.py`, a hostile-page check on the real engine;
+- the CV Studio consumer report carries a `conformance_reference` for a supplier swap record to cite.
+

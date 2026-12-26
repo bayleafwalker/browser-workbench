@@ -39,6 +39,7 @@ EVENT_KINDS = {
     "download-finished": "download.finished",
     "download-failed": "download.failed",
     "title-changed": "page.title_changed",
+    "authentication-requested": "authentication.refused",
     "web-process-terminated": "page.terminated",
 }
 

@@ -117,6 +117,13 @@ directory supplied at `session.open`. Without it the engine picks its own
 destination and the file escapes the evidence boundary before the host ever
 sees it.
 
+### Authentication challenges
+
+The adapter holds no credentials. It cancels every engine authentication
+challenge and emits `authentication-requested` with the host, port, scheme and
+proxy flag, and no page-supplied text. No operation answers one, and
+`session.authentication` is declared unsupported.
+
 ### Deferred replies
 
 `page.evaluate` and `page.snapshot` resolve asynchronously in the engine. The
