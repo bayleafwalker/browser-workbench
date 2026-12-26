@@ -73,6 +73,7 @@ raises a proxy challenge once per session, so a later 407 shows only as a
 `network.response` status and a load outcome of `authentication_refused` (a cancelled challenge on the
 page itself reads `failed`). Of the
 permission kinds, only geolocation is exercised.
+Kerberos (Negotiate) and stored credentials are untested.
 
 A page still controls its title, DOM and script results, so a title or a script
 value is a claim by the page. This consumer checks the saved file outside the

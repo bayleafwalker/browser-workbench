@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -49,6 +50,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         SEEN.append((self.path, self.headers.get("Authorization"), self.headers.get("Cookie")))
+        if self.path.startswith("/redirect?"):
+            self.send_response(302)
+            self.send_header("Location", self.path.partition("?")[2])
+            self.end_headers()
+            return
+        if self.path == "/bare-401":
+            self.send_response(401)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            return
         if self.path == "/file":
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -63,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/set-cookie":
             self.send_header("Set-Cookie", "invented=1; Max-Age=600")
         self.end_headers()
+        if self.path == "/slow":
+            time.sleep(2)
         if self.path.startswith("/wander?"):
             target = self.path.partition("?")[2]
             self.wfile.write(
@@ -197,6 +210,40 @@ def check_navigation(root: Path, base: str, checks: dict[str, bool]) -> None:
         backend.close()
 
 
+def check_load_outcomes(root: Path, base: str, checks: dict[str, bool]) -> None:
+    """A load that did not arrive never reads as a success."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        closed = f"http://127.0.0.1:{sock.getsockname()[1]}/"
+    cases = (
+        ("refused_connection", closed, "failed"),
+        ("unknown_host", "http://nonexistent.invalid/", "failed"),
+        ("redirect_to_refused_connection", f"{base}/redirect?{closed}", "failed"),
+        ("cancelled_challenge", base + "/locked", "failed"),
+        ("status_401_without_challenge", base + "/bare-401", "authentication_refused"),
+        ("redirected_load", f"{base}/redirect?/arrived", "success"),
+    )
+    backend, page_id = session(root, "outcomes")
+
+    def navigate(url: str) -> None:
+        backend.dispatch("page.navigate", {"page_id": page_id, "client_id": "host", "url": url})
+
+    try:
+        for name, url, outcome in cases:
+            navigate(url)
+            # Long enough for an engine error page to replace the outcome.
+            settle(backend, page_id, 3)
+            checks[f"{name}_reads_{outcome}"] = backend.page["last_navigation_outcome"] == outcome
+        navigate(base + "/slow")
+        settle(backend, page_id, 0.5)
+        navigate(base + "/replacement")
+        settle(backend, page_id, 3)
+        checks["replaced_load_reads_success"] = backend.page["last_navigation_outcome"] == "success" \
+            and backend.page["url"] == base + "/replacement" and backend.page["load_state"] == "idle"
+    finally:
+        backend.close()
+
+
 def check_cookies(root: Path, base: str, checks: dict[str, bool]) -> None:
     for run_id, paths in (("cookie-first", ["/set-cookie", "/first"]), ("cookie-second", ["/second"])):
         backend, page_id = session(root, run_id)
@@ -240,6 +287,7 @@ def main() -> int:
             for check in (lambda: check_hostile_page(root, base, checks),
                           lambda: check_download(root, base, checks),
                           lambda: check_navigation(root, base, checks),
+                          lambda: check_load_outcomes(root, base, checks),
                           lambda: check_cookies(root, base, checks),
                           lambda: check_requirement(root, checks)):
                 try:

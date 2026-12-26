@@ -972,7 +972,9 @@ fn install_engine_hooks(view: &WebView, page_id: &str) {
                 "current_url": view.uri().map(|value| value.to_string()),
             }),
         );
-        false
+        // Handled: the engine would otherwise load its own error page at this
+        // URL, which starts and finishes like a page that arrived.
+        true
     });
     let page = page_id.to_string();
     view.connect_resource_load_started(move |_view, resource, request| {
