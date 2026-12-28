@@ -38,9 +38,10 @@ def main() -> int:
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
 
-    natives = args.native or [
+    # A blocked host leaves no summary behind: that is `blocked`, not a crash.
+    natives = [
         path
-        for path in (ROOT / "evidence" / "native-corpus", ROOT / "evidence" / "native-corpus-persistent")
+        for path in args.native or (ROOT / "evidence" / "native-corpus", ROOT / "evidence" / "native-corpus-persistent")
         if (path / "corpus-summary.json").is_file()
     ]
     if not natives:
