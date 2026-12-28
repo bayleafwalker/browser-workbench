@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -8,7 +9,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EVIDENCE = ROOT / "evidence" / "release-0.2.0"
+# The committed record of the 0.2.0 checkpoint. A plain run writes to the
+# git-ignored directory instead, so that checking the gate does not rewrite it.
+RECORD = ROOT / "evidence" / "release-0.2.0"
+SCRATCH = ROOT / "evidence" / "generated" / "release-0.2.0"
+EVIDENCE = SCRATCH
 
 
 def run(name: str, command: list[str], *, accept: set[int] = {0}) -> dict:
@@ -32,7 +37,11 @@ def run(name: str, command: list[str], *, accept: set[int] = {0}) -> dict:
     }
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    global EVIDENCE
+    parser = argparse.ArgumentParser(description="Run the source checkpoint gate.")
+    parser.add_argument("--record", action="store_true", help=f"rewrite the committed evidence in {RECORD.relative_to(ROOT)}")
+    EVIDENCE = RECORD if parser.parse_args(argv).record else SCRATCH
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     python = sys.executable
     checks = [

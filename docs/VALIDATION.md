@@ -24,4 +24,4 @@ Permitted for this checkpoint: “source and deterministic mock verified; 12 sce
 
 Not permitted without target-host artifacts: “WebKitGTK passed,” “ServoGTK passed,” “Playwright matched,” or “native browser complete.” Compilation alone also does not prove runtime conformance.
 
-The release report lives at `evidence/release-0.2.0/release-gate.json`. Each mock repetition has its own result, raw trace, normalized trace, and manifest. Native/oracle probes have separate records.
+A run writes to `evidence/generated/release-0.2.0/`, which git ignores. Add `--record` only to replace the committed checkpoint evidence. The committed release report lives at `evidence/release-0.2.0/release-gate.json`. Each mock repetition has its own result, raw trace, normalized trace, and manifest. Native/oracle probes have separate records.
